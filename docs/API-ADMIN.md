@@ -110,7 +110,17 @@ Os perfis continuam vindo do backend. O front reconhece o administrador pela per
 A busca de usuários para autorizar reutiliza `GET /admin/usuarios?busca=&situacao=ativo&limite=8`. **Atenção:** quem tem `documentos:permissoes` mas não `usuarios:gerenciar` também precisa conseguir buscar usuários e grupos (apenas `id`, `nome` e `email`) para conceder acesso; o servidor deve permitir essa consulta mínima para essa permissão.
 `Autorizacao`: `{ id, tipo ("usuario"|"grupo"), sujeitoId, nome, concedidoPor, concedidoEm (ISO 8601), validaAte (YYYY-MM-DD ou null) }`.
 
-**Fora do escopo desta entrega:** cadastro e edição de grupos e de seus membros (o front só consome a lista de grupos).
+### Cadastro de grupos e membros (tela `admin-grupos.html`)
+Exige `usuarios:gerenciar`. Grupos não são apagados: desativar suspende o acesso concedido por meio do grupo e preserva membros e autorizações.
+| Endpoint | Corpo | Resposta |
+|---|---|---|
+| `GET /admin/grupos?busca=&incluirInativos=1&pagina=&limite=` | n/a | `{ itens: [{ id, nome, descricao, ativo, membros }], total, pagina, limite, totalPaginas }`. Sem `incluirInativos`, só grupos ativos |
+| `POST /admin/grupos` | `{ nome, descricao }` | 201 com o grupo. Erro (409) se o nome já existir |
+| `PATCH /admin/grupos/:id` | `{ nome?, descricao?, ativo? }` | 200 com o grupo |
+| `GET /admin/grupos/:id/membros` | n/a | lista `[{ id, nome, email }]` (a tela também aceita `{ itens }`) |
+| `PUT /admin/grupos/:id/membros/:usuarioId` | n/a | 204 (idempotente) |
+| `DELETE /admin/grupos/:id/membros/:usuarioId` | n/a | 204 |
+Ações de auditoria usadas pela tela: `grupo.cadastro`, `grupo.edicao`, `grupo.membro.inclusao`, `grupo.membro.remocao`.
 
 ## Onde fica no front
 | Necessidade | Tela |

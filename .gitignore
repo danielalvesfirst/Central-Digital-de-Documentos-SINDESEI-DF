@@ -2,3 +2,9 @@
 node_modules/
 .DS_Store
 .env
+
+.env
+.venv/
+storage/
+__pycache__/
+.pytest_cache/

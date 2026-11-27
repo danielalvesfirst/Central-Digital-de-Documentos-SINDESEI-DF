@@ -1,6 +1,6 @@
 // Telas da área administrativa. Cada tela só usa endpoints de Api (ver docs/API-ADMIN.md).
 const PAGINAS = {
-  painel: ["Painel administrativo", null], usuarios: ["Usuários", "usuarios:gerenciar"], perfis: ["Perfis e permissões", "usuarios:gerenciar"],
+  painel: ["Painel administrativo", null], usuarios: ["Usuários", "usuarios:gerenciar"], perfis: ["Perfis e permissões", "usuarios:gerenciar"], grupos: ["Grupos", "usuarios:gerenciar"],
   documentos: ["Documentos", "documentos:visualizar"], categorias: ["Categorias", "configuracoes:administrar"],
   auditoria: ["Auditoria e atividades", "auditoria:consultar"], configuracoes: ["Configurações", "configuracoes:administrar"],
 };
@@ -106,6 +106,69 @@ const telas = {
         texto: bloq ? `${u.nome} voltará a acessar a Central.` : `${u.nome} não conseguirá mais acessar a Central até ser reativado.` });
       if (!ok) return;
       try { await (bloq ? Api.admin.reativarUsuario(u.id) : Api.admin.bloquearUsuario(u.id)); Adm.toast(bloq ? "Conta reativada." : "Conta bloqueada."); lista.recarregar(); } catch (e) { Adm.falha(e); }
+    }
+  },
+
+  async grupos(pode, main) {
+    main.append(el("p", { className: "sub", textContent: "Grupos reúnem pessoas para autorizar documentos confidenciais de uma só vez. A autorização dada a um grupo vale para todos os membros atuais." }));
+    const novo = el("button", { type: "button", className: "btn btn-ouro", textContent: "+ Novo grupo", style: "margin-bottom:16px" });
+    const alvo = el("div"); main.append(novo, alvo);
+    const campos = [{ id: "nome", rotulo: "Nome do grupo", obrigatorio: true, max: 120, largo: true }, { id: "descricao", rotulo: "Descrição", tipo: "textarea", max: 1000, largo: true, ajuda: "Opcional. Explique quem participa do grupo e para que ele serve." }];
+    const btn = (txt, nome, fn, cls = "btn-vazado") => { const b = el("button", { type: "button", className: "btn btn-sm " + cls, textContent: txt }); b.setAttribute("aria-label", `${txt}: ${nome}`); b.onclick = fn; return b; };
+    const lista = Adm.listagem({
+      destino: alvo, legenda: "Grupos", vazio: "Nenhum grupo encontrado. Use \"+ Novo grupo\" para cadastrar o primeiro.", buscar: Api.admin.grupos,
+      campos: [{ id: "busca", rotulo: "Nome do grupo", dica: "Buscar..." }, { id: "incluirInativos", rotulo: "Situação", tipo: "select", todos: "Somente ativos", opcoes: [{ valor: "1", rotulo: "Ativos e inativos" }] }],
+      colunas: [
+        { t: "Nome", f: (g) => el("strong", { textContent: g.nome }) }, { t: "Descrição", f: (g) => g.descricao || null },
+        { t: "Membros", f: (g) => String(g.membros ?? 0) }, { t: "Situação", f: (g) => Adm.badge(g.ativo === false ? "Inativo" : "Ativo", g.ativo === false ? "" : "ok") },
+        { t: "Ações", f: (g) => el("div", { className: "acoes-linha" }, btn("Membros", g.nome, () => membros(g)), btn("Editar", g.nome, () => editar(g)),
+          btn(g.ativo === false ? "Reativar" : "Desativar", g.nome, () => alternar(g), g.ativo === false ? "" : "btn-perigo")) }],
+    });
+    novo.onclick = () => Adm.formulario({ titulo: "Novo grupo", campos, botao: "Cadastrar grupo",
+      enviar: async (d) => { await Api.admin.criarGrupo({ nome: d.nome, descricao: d.descricao }); Adm.toast("Grupo cadastrado. Use \"Membros\" para incluir pessoas."); lista.recarregar(); } });
+    function editar(g) {
+      Adm.formulario({ titulo: "Editar grupo", campos, valores: g, botao: "Salvar alterações",
+        enviar: async (d) => { await Api.admin.editarGrupo(g.id, { nome: d.nome, descricao: d.descricao }); Adm.toast("Grupo atualizado."); lista.recarregar(); } });
+    }
+    async function alternar(g) {
+      const reativar = g.ativo === false;
+      if (!(await Adm.confirmar({ titulo: reativar ? "Reativar grupo" : "Desativar grupo", perigo: !reativar, botao: reativar ? "Reativar" : "Desativar",
+        texto: reativar ? `Os ${g.membros ?? 0} membros de "${g.nome}" voltam a ter acesso aos documentos confidenciais autorizados para o grupo.`
+          : `Os membros de "${g.nome}" deixam de ter acesso aos documentos confidenciais autorizados por meio do grupo. Membros e autorizações são mantidos e voltam a valer se o grupo for reativado.` }))) return;
+      try { await Api.admin.editarGrupo(g.id, { ativo: reativar }); Adm.toast(reativar ? "Grupo reativado." : "Grupo desativado."); lista.recarregar(); } catch (e) { Adm.falha(e); }
+    }
+    // Membros: lista de quem participa + busca de usuários ativos para incluir
+    function membros(g) {
+      const corpo = el("div", { className: "membros" }), fechar = el("button", { type: "button", className: "btn", textContent: "Fechar" });
+      const m = Adm.modal("Membros: " + g.nome, corpo, [fechar]); fechar.onclick = () => m.close();
+      m.addEventListener("close", () => lista.recarregar()); // a contagem da tabela acompanha as mudanças
+      const atuais = el("div"), resultados = el("div");
+      const busca = el("input", { id: "gm-busca", type: "search", placeholder: "Nome ou e-mail", autocomplete: "off" });
+      let ids = new Set(), t;
+      const desenharMembros = () => Adm.carregar(atuais, () => Api.admin.membrosGrupo(g.id), (r, d) => {
+        const itens = Array.isArray(r) ? r : (r.itens || []);
+        ids = new Set(itens.map((x) => String(x.id)));
+        d.append(el("p", { className: "contador", role: "status", textContent: `${itens.length} ${itens.length === 1 ? "membro" : "membros"}` }));
+        if (!itens.length) return d.append(Adm.estado("vazio", "Grupo sem membros", "Busque uma pessoa abaixo para incluí-la neste grupo."));
+        d.append(Adm.tabela("Membros do grupo " + g.nome, [{ t: "Nome", f: (x) => el("strong", { textContent: x.nome }) }, { t: "E-mail", f: (x) => x.email },
+          { t: "Ações", f: (x) => btn("Retirar", x.nome, () => retirar(x), "btn-perigo") }], itens));
+      });
+      const desenharBusca = () => Adm.carregar(resultados, () => Api.admin.usuarios({ busca: busca.value.trim(), situacao: "ativo", limite: 8 }), (r, d) => {
+        if (!r.itens.length) return d.append(Adm.estado("vazio", "Nenhuma pessoa encontrada", "Confira o nome ou o e-mail. Só usuários ativos podem entrar em grupos."));
+        d.append(el("ul", { className: "pessoas" }, ...r.itens.map((u) => el("li", {}, el("div", {}, el("strong", { textContent: u.nome }), el("small", { textContent: u.email })),
+          ids.has(String(u.id)) ? Adm.badge("Já é membro", "ok") : btn("Adicionar", u.nome, () => incluir(u))))));
+      });
+      async function incluir(u) {
+        try { await Api.admin.incluirMembro(g.id, u.id); Adm.toast(`${u.nome} foi incluído(a) no grupo.`); await desenharMembros(); desenharBusca(); } catch (e) { Adm.falha(e); }
+      }
+      async function retirar(x) {
+        if (!(await Adm.confirmar({ titulo: "Retirar do grupo", perigo: true, botao: "Retirar", texto: `${x.nome} deixa de acessar os documentos autorizados por meio deste grupo. Autorizações dadas diretamente à pessoa continuam valendo.` }))) return;
+        try { await Api.admin.retirarMembro(g.id, x.id); Adm.toast(`${x.nome} foi retirado(a) do grupo.`); await desenharMembros(); desenharBusca(); } catch (e) { Adm.falha(e); }
+      }
+      busca.addEventListener("input", () => { clearTimeout(t); t = setTimeout(desenharBusca, 300); });
+      corpo.append(el("h3", { textContent: "Quem participa" }), atuais, el("h3", { textContent: "Adicionar pessoa" }),
+        el("label", { className: "rot", htmlFor: "gm-busca", textContent: "Buscar usuário" }), busca, resultados);
+      desenharMembros().then(desenharBusca);
     }
   },
 

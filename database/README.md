@@ -1,124 +1,136 @@
-# Banco de dados PostgreSQL — SINDESEI-DF
+# Banco de dados PostgreSQL — SINDESEI-DF (V2)
 
-## Objetivo e escopo
+Camada PostgreSQL da Central Digital de Documentos. A V2 acompanha o frontend com área administrativa, favoritos, documentos confidenciais e Assistente IA (contratos em `docs/API.md` e `docs/API-ADMIN.md`). O backend ainda não existe: o banco guarda dados e regras de integridade; **autenticação e autorização continuam sendo da API**.
 
-Este diretório contém a camada PostgreSQL da Central Digital de Documentos. O projeto enviado tem frontend HTML/CSS/JavaScript puro e um contrato da API em `docs/API.md`; a API ainda não existe. A modelagem foi baseada nas páginas e no contrato já documentado, sem implementar backend.
-
-Requisitos: PostgreSQL 14 ou superior. Não são necessárias extensões adicionais. O `schema.sql` cria as tabelas dentro do schema `app_sindesei`, sem criar nem apagar o banco inteiro.
+Requisitos: PostgreSQL 14 ou superior, sem extensões. Tudo fica no schema `app_sindesei`. Validado em PostgreSQL 16 (ver "Testes").
 
 ## Arquivos
 
-- `schema.sql`: tabelas, chaves, regras e índices.
-- `seed.sql`: categorias, perfis/permissões e documentos fictícios para teste; não cria contas de login nem arquivos físicos.
-- `queries.sql`: consultas de referência para as operações esperadas pela API.
+| Arquivo | Para quê |
+|---|---|
+| `schema.sql` | Estrutura completa (V2) para um banco **novo**: 21 tabelas, 1 função, restrições e índices. |
+| `migrations/001_v1_para_v2.sql` | Atualiza um banco que já foi criado com a **V1**, sem perder dados. |
+| `seed.sql` | Dados de referência: departamentos, perfis, permissões, 8 categorias, documentos fictícios, configuração padrão. Sem usuários. |
+| `seed-dev.sql` | Só desenvolvimento: 3 usuários fictícios (sem senha), 1 grupo, 1 autorização, 1 favorito. |
+| `queries.sql` | Consultas de referência para cada endpoint (leituras executáveis; escritas como modelo comentado). |
+| `tests.sql` | 76 verificações automáticas (estrutura, restrições, visibilidade, exclusões). Termina com `ROLLBACK`. |
 
-## Como criar e executar
+## Como executar
 
-### Opção A — pgAdmin
+Banco novo (crie o banco uma única vez e rode na raiz do repositório):
 
-1. Crie um banco chamado `sindesei_documentos` (clique direito em **Databases > Create > Database**).
-2. Selecione esse banco no navegador do pgAdmin.
-3. Abra **Tools > Query Tool**.
-4. Abra/copie o conteúdo de `schema.sql` e execute (ícone ▶ ou F5).
-5. Na mesma conexão, execute `seed.sql`.
-6. Para verificar, execute:
-   ```sql
-   SELECT current_database();
-   SELECT table_schema, table_name
-   FROM information_schema.tables
-   WHERE table_schema = 'app_sindesei'
-   ORDER BY table_name;
-   SELECT id, nome, ativa FROM app_sindesei.categorias ORDER BY nome;
-   SELECT titulo, categoria_id, data_documento FROM app_sindesei.documentos ORDER BY id;
-   ```
-
-### Opção B — terminal
-
-Crie o banco uma única vez:
 ```bash
 createdb -U postgres sindesei_documentos
-```
-Execute os scripts:
-```bash
 psql -U postgres -d sindesei_documentos -v ON_ERROR_STOP=1 -f database/schema.sql
 psql -U postgres -d sindesei_documentos -v ON_ERROR_STOP=1 -f database/seed.sql
+psql -U postgres -d sindesei_documentos -v ON_ERROR_STOP=1 -f database/seed-dev.sql   # opcional (desenvolvimento)
 ```
-Se os arquivos estiverem dentro da pasta `database`, rode os comandos a partir da raiz do repositório. Ajuste usuário/host conforme a instalação. Não coloque senha na linha de comando nem em scripts versionados.
 
-> Os scripts podem ser executados em um banco de desenvolvimento vazio. O `schema.sql` usa `CREATE TABLE IF NOT EXISTS`, mas não é uma ferramenta de migração: ele não altera automaticamente tabelas antigas se a modelagem mudar.
+Banco já na V2: rode `migrations/002_criador_ve_confidencial.sql`. Quem vem da V1 roda a 001 e depois a 002. Em todos os casos de banco já existente, rode também `migrations/003_limite_de_tentativas.sql` (ou `flask --app backend.app atualizar-banco`).
 
-## Estrutura e relacionamentos
+Banco que já estava na V1 (faça `pg_dump` antes):
 
-- `departamentos`: departamentos exibidos no perfil do usuário.
-- `perfis_acesso`, `permissoes`, `perfil_permissoes`: perfis e permissões do sistema; a API deve aplicar a autorização no servidor, não apenas esconder botões.
-- `usuarios`: conta, e-mail, hash da senha, CPF opcional, telefone, cargo, departamento, perfil, foto privada e datas de atividade. `senha_hash` guarda somente hash forte, nunca a senha original.
-- `categorias`: IDs estáveis usados no frontend (`atas`, `comunicacao`, `convencoes`, `administrativos`, `eventos`, `oficios`, `parcerias`, `relatorios`). Categorias são desativadas com `ativa = false`, em vez de apagadas quando já usadas.
-- `documentos`: título, categoria, data do documento, assunto, descrição e autor/criador.
-- `palavras_chave` e `documento_palavras_chave`: relação muitos-para-muitos entre documentos e termos de busca.
-- `arquivos_documento`: metadados dos arquivos principais/anexos. O conteúdo binário fica fora do PostgreSQL, em armazenamento privado; `storage_key` é a chave interna e não deve ser um caminho público.
-- `tokens_redefinicao_senha`: hash do token de uso único, prazo de validade e data de consumo.
-- `auditoria`: eventos de criação, alteração, exclusão, visualização/download e outras ações relevantes.
+```bash
+psql -U postgres -d sindesei_documentos -v ON_ERROR_STOP=1 -f database/migrations/001_v1_para_v2.sql
+psql -U postgres -d sindesei_documentos -v ON_ERROR_STOP=1 -f database/seed.sql   # cria as permissões e perfis novos
+```
 
-Modelo textual resumido:
+No pgAdmin: abra o Query Tool no banco, cole o conteúdo do arquivo e execute (F5). `queries.sql` usa comandos `\set` do `psql`; no pgAdmin, troque `:variavel` pelo valor.
+
+`schema.sql` não apaga nem altera tabelas existentes; para recomeçar do zero em desenvolvimento, use `DROP SCHEMA app_sindesei CASCADE;` e rode de novo. **Nunca em produção.**
+Não rode `seed.sql` de novo em produção depois que a administração editar permissões: o perfil voltaria à matriz padrão.
+
+## Testes
+
+```bash
+psql -U postgres -d sindesei_documentos -v ON_ERROR_STOP=1 -f database/tests.sql
+```
+
+Cada linha `OK` é uma verificação. Se algo falhar, a execução para com `FALHOU - <descrição>`. O arquivo cria os próprios dados e desfaz tudo no fim (`ROLLBACK`), então pode rodar com ou sem seed.
+Cobre: 21 tabelas, e-mail/CPF únicos, senha nula (convite), categoria com documentos não apagável, um só arquivo principal, teto de 25 MB, visibilidade de confidenciais (grupo, usuário, prazo vencido, grupo inativo, reclassificação), autorizações duplicadas, favoritos, exclusão física com preservação da auditoria, tokens de uso único, configurações e cascatas.
+
+Resultado da validação desta versão (PostgreSQL 16): `schema.sql` em banco novo, migração a partir da V1 (inclusive rodada duas vezes), seeds repetidos e `tests.sql` passaram. O banco migrado e o banco criado do zero têm estrutura idêntica (comparados com `pg_dump`).
+
+## O que mudou da V1 para a V2
+
+| Necessidade do frontend novo | Mudança no banco |
+|---|---|
+| Documentos confidenciais (`classificacao`) | `documentos.classificacao` (`geral`/`confidencial`, padrão `geral`) |
+| Autorizar usuário ou grupo, com prazo | `documento_autorizacoes` (um destinatário por linha, sem duplicatas) |
+| Lista e busca de grupos | `grupos`, `grupo_membros` |
+| Quem pode ver o quê | função `fn_usuario_pode_ver_documento(usuario, documento)` |
+| Favoritos individuais | `favoritos` |
+| Ordenar categorias, criar categorias | `categorias.ordem`; `id` com formato `[a-z0-9_-]` |
+| Convite de usuário (define a senha depois) | `usuarios.senha_hash` pode ser `NULL`; `tokens_redefinicao_senha.tipo` (`redefinicao`/`convite`) |
+| Bloquear/reativar | já existia: `usuarios.ativo` (`bloqueado` = `ativo = false`) |
+| Tela de configurações | `configuracoes` (linha única: limite 1–25 MB, tipos de arquivo) |
+| Auditoria com recurso e nome, filtros | `auditoria.entidade_nome`, `usuario_nome` (nomes sobrevivem à exclusão), índices por recurso e data, formato do código da ação |
+| Assistente IA (histórico de conversas) | `assistente_conversas`, `assistente_mensagens`, `assistente_mensagem_fontes` |
+| Permissões do frontend | `seed.sql`: 8 códigos de `API-ADMIN.md`. `documentos:consultar` virou `documentos:visualizar`; `categorias:consultar` saiu (o front não usa) |
+| Perfis do requisito | `administrador`, `usuario_comum` (+ `editor` de exemplo). `visualizador` deixou de ser semeado |
+| Limite de upload | `arquivos_documento.tamanho_bytes` ≤ 25 MB (25 MB = teto do contrato) |
+| CPF | passou a ser único (quando informado) |
+
+## Modelo
 
 ```text
-departamentos 1 ─── N usuarios N ─── 1 perfis_acesso
-perfis_acesso N ─── N permissoes (via perfil_permissoes)
+departamentos 1 ─── N usuarios N ─── 1 perfis_acesso N ─── N permissoes (perfil_permissoes)
+usuarios N ─── N grupos (grupo_membros)
 categorias 1 ─── N documentos N ─── 0..1 usuarios (criador)
-documentos N ─── N palavras_chave (via documento_palavras_chave)
-documentos 1 ─── N arquivos_documento
+documentos 1 ─── N arquivos_documento            (no máximo 1 principal; arquivo é opcional)
+documentos N ─── N palavras_chave (documento_palavras_chave)
+documentos 1 ─── N documento_autorizacoes ─── (1 usuario | 1 grupo)
+usuarios N ─── N documentos (favoritos)
 usuarios 1 ─── N tokens_redefinicao_senha
-usuarios 1 ─── N auditoria; documentos 1 ─── N auditoria
+usuarios 1 ─── N assistente_conversas 1 ─── N assistente_mensagens N ─── N documentos (fontes)
+auditoria: sem FK obrigatória (guarda ids e nomes em texto para sobreviver a exclusões)
+configuracoes: linha única
 ```
 
-## Decisões e regras relevantes
+## Regras do banco que a API deve conhecer
 
-- E-mail único sem distinção entre maiúsculas/minúsculas por índice único funcional em `lower(email)`; a API ainda deve remover espaços e normalizar o endereço antes de gravar.
-- CPF é opcional e armazenado apenas com 11 dígitos quando conhecido; a API deve mascará-lo na resposta `/me`. Validar os dígitos verificadores no backend.
-- IDs de categoria são strings estáveis porque o frontend usa os slugs como IDs. Nome de categoria é único. A desativação preserva o histórico.
-- O arquivo principal é identificado por `principal = true`; um índice único parcial impede dois principais para o mesmo documento. Um documento pode não ter arquivo, como prevê o contrato da API.
-- Palavras-chave são normalizadas pelo backend (minúsculas, espaços consistentes e, se desejado, remoção de acentos) e associadas pelas tabelas de junção.
-- `ON DELETE CASCADE` remove associações e metadados dependentes ao excluir documento, mas não apaga o objeto físico do storage. A API precisa fazer a limpeza do storage com retentativas.
-- Os índices cobrem FKs usadas em joins, listagem por categoria/data e auditoria. A busca inicial por `ILIKE` não usa índice B-tree de forma eficiente; para maior volume, considerar `pg_trgm` ou adaptar a consulta para full-text search.
-- `atualizado_em` não se atualiza sozinho em `UPDATE`; a API deve defini-lo explicitamente ou a equipe pode adicionar triggers.
-- Os perfis/permissões do `seed.sql` são uma matriz inicial demonstrativa. Confirmar formalmente os níveis de acesso e permissões com o sindicato.
+- **Visibilidade**: use `fn_usuario_pode_ver_documento` em listas, busca, **contadores (`total` de `/categorias`)**, detalhe, downloads, favoritos e fontes da IA. Documento geral: todos veem. Confidencial: quem criou o documento sempre vê; os demais, só com autorização vigente (`valida_ate` vazio ou ≥ hoje; prazo inclusivo), direta ou por grupo **ativo** do qual a pessoa seja membro. A função não olha perfil, de propósito: **o administrador gerencia o acesso, mas não abre confidencial sem estar autorizado** (decisão do SINDESEI). Só a listagem administrativa de documentos (`queries.sql` A2 com `listar_todos = true`) mostra os confidenciais, e apenas os metadados (título, classificação, quantos autorizados), para permitir classificar e conceder acesso. Detalhe, download, busca comum, totais e IA seguem a visibilidade normal (403 sem autorização). Se o administrador precisar ler um confidencial, ele se autoriza, e isso fica na auditoria.
+- **Reclassificar para `geral` não apaga autorizações**; elas ficam sem efeito e voltam a valer se o documento virar confidencial de novo.
+- **Datas**: `CURRENT_DATE` usa o fuso do servidor PostgreSQL. Configure o fuso (`America/Sao_Paulo`) para o prazo virar à meia-noite de Brasília.
+- **Excluir documento** apaga no banco: metadados dos arquivos, palavras-chave, autorizações, favoritos e fontes da IA. **Não apaga o arquivo físico**: o backend remove do armazenamento privado, com retentativas. Registre a auditoria (com `entidade_nome`) antes de excluir.
+- **Auditoria**: só o servidor grava; o front só lê. Histórico de documento excluído: `entidade = 'documento' AND entidade_id = '<id>'`. `detalhes` é JSONB; o front hoje mostra um texto simples, então escolha um formato e use sempre.
+- **Usuário**: criar pelo admin = linha sem senha + token `convite`. Quem tem `senha_hash NULL` ou `ativo = false` não entra (ver `queries.sql` C3). A regra "não bloquear o último administrador" é do backend (consulta D4).
+- **E-mail/CPF repetidos** viram erro `23505`: responda 409. Normalize o e-mail (`lower(btrim())`) e grave o CPF só com dígitos.
+- **Departamento**: o front manda texto; o banco tem a tabela `departamentos`. Resolva por nome (`INSERT ... ON CONFLICT (nome)`, modelo em D3).
+- **Categorias**: o backend gera o `id` (slug do nome). Desativar não desvincula documentos, e documento de categoria desativada continua aparecendo nas listas.
+- **Configurações**: `PUT` aceita limite 1–25 e extensões minúsculas, sem ponto. O banco não aplica o limite sozinho: o backend e o servidor web devem aplicá-lo.
+- **Busca**: `ILIKE` em título, assunto, palavras-chave e nome da categoria (sem extensões). Para volumes maiores, medir e avaliar `pg_trgm`. Escape `%`, `_` e `\` do termo digitado.
+- **Sessões**: o banco não tem tabela de sessões; depende da tecnologia escolhida. Em produção, não use sessão em memória com várias instâncias.
+- O backend deve conectar com um usuário próprio do banco, credenciais por variável de ambiente, consultas parametrizadas, e **o banco não deve ficar exposto à internet**. Nunca devolva `senha_hash`, `token_hash`, `storage_key` nem CPF completo.
 
-## Informações para integração com o backend
+## Endpoints x tabelas
 
-O contrato esperado pelo frontend está em `docs/API.md`. A API deve conectar-se com credenciais próprias, via variáveis de ambiente/secret manager, e usar consultas parametrizadas.
-
-| Endpoint esperado | Tabelas principais |
+| Endpoint | Tabelas / consulta de referência |
 |---|---|
-| `POST /auth/login`, `POST /auth/logout` | `usuarios`, mais mecanismo de sessão escolhido pelo backend |
-| `POST /auth/recuperar`, `POST /auth/redefinir` | `usuarios`, `tokens_redefinicao_senha` |
-| `GET /me`, `PATCH /me`, `POST /me/foto`, `POST /me/senha` | `usuarios`, `departamentos`, `perfis_acesso`, `perfil_permissoes`, `permissoes` |
-| `GET /categorias` | `categorias`, `documentos` |
-| `GET /documentos`, `GET /documentos/:id` | `documentos`, `categorias`, `usuarios`, `palavras_chave`, `documento_palavras_chave`, `arquivos_documento` |
-| `POST /documentos`, `PATCH /documentos/:id`, `DELETE /documentos/:id` | tabelas de documentos, palavras-chave e arquivos; executar operações relacionadas em transação |
-| Downloads | `arquivos_documento` para localizar o objeto privado e verificar autorização |
-| Auditoria | `auditoria` |
+| `POST /auth/login`, `/logout` | `usuarios` (C3) |
+| `POST /auth/recuperar`, `/redefinir`; convite | `usuarios`, `tokens_redefinicao_senha` (C4–C5) |
+| `GET/PATCH /me`, `POST /me/foto`, `/me/senha` | `usuarios`, `departamentos`, `perfis_acesso`, `perfil_permissoes`, `permissoes` (C1–C2) |
+| `GET /categorias` | `categorias`, `documentos` (A1) |
+| `GET /documentos`, `/documentos/:id` | `documentos`, `categorias`, `usuarios`, `palavras_chave`, `arquivos_documento`, `favoritos` (A2–A5) |
+| `POST/PATCH/DELETE /documentos` | documentos, palavras-chave e arquivos, em transação (A7) |
+| Downloads | `arquivos_documento` + visibilidade (A5) |
+| `PUT/DELETE /favoritos/:id` | `favoritos` (B) |
+| `GET /admin/resumo`, `/usuarios`, `/perfis` | D1, D2, D5 |
+| `POST/PATCH /admin/usuarios`, bloquear/reativar | D3, D4 |
+| `PUT /admin/perfis/:id/permissoes` | D6 |
+| `/admin/categorias*` | D7 |
+| `GET /admin/auditoria` | D8 |
+| `GET/PUT /admin/configuracoes` | D9 |
+| `/admin/documentos/:id/acesso`, `classificacao`, `autorizacoes*`, `/admin/grupos` | E1–E4 |
+| `/assistente/*` | F1–F3 |
 
-### Cuidados importantes para quem implementa a API
+## Pendências para decidir com o grupo / SINDESEI
 
-1. Use transações para salvar um documento, palavras-chave e metadados de arquivo como uma única operação lógica.
-2. Use `RETURNING id` para obter IDs gerados. Nunca dependa de IDs fixos de identidade.
-3. `documentos.data_documento` corresponde ao campo `data` do contrato; `categoria_id` corresponde a `categoria`; `criado_por` deve vir da sessão autenticada, nunca do formulário.
-4. O contrato do frontend devolve `palavrasChave` como array de strings e `arquivos` como array. A API precisa montar esses arrays a partir das tabelas relacionadas.
-5. O frontend envia `palavrasChave` como texto separado por vírgulas em `multipart/form-data`. A API deve dividir, limpar, normalizar, deduplicar e associar os termos.
-6. `tipo`, `tamanhoBytes`, `nome`, `criadoEm` e `id` dos arquivos são derivados de `arquivos_documento`. O primeiro arquivo na resposta deve ser o principal.
-7. Para redefinição, gere token aleatório forte, envie o token bruto por e-mail e armazene apenas seu hash. Consuma o token uma única vez e com expiração curta, na mesma transação da atualização de senha.
-8. O banco não autentica nem autoriza por si só. Use Argon2id ou bcrypt para senhas, sessão segura (cookie `HttpOnly`, `Secure` em HTTPS, `SameSite` adequado), proteção contra CSRF quando aplicável, limitação de tentativas e checagem de permissão em cada rota.
-9. Nunca exponha `senha_hash`, `token_hash`, `storage_key`, CPF integral ou detalhes internos de auditoria em respostas públicas.
-10. O limite de arquivo está inconsistente entre comentários do frontend e o contrato (5 MB para foto; 100 MB para documentos). Definir um limite final; validar tipo real, tamanho e antivírus no servidor.
-11. O índice único funcional em `lower(email)` impede duplicatas que diferem apenas por caixa. A API também deve remover espaços e normalizar o endereço antes de gravar.
-12. O backend deve decidir como persistir sessões. O esquema atual não inclui tabela de sessões porque o mecanismo depende da tecnologia escolhida; sessões em memória não são adequadas para múltiplas instâncias/produção.
+1. ~~Administrador abre confidenciais?~~ **Decidido: apenas gerencia o acesso** (ver "Regras do banco").
+2. ~~O criador vê o próprio confidencial?~~ **Decidido: sim** (migração `002_criador_ve_confidencial.sql`).
+3. Matriz de perfis, LGPD, retenção e backup: proposta em `docs/POLITICAS.md`, a validar com o SINDESEI.
+4. ~~Limite de upload~~ **25 MB**. Grupos e membros: cadastrados pela API (`/admin/grupos`); falta a tela.
 
-## Como testar consultas
+## Não envie ao GitHub
 
-Execute `queries.sql` no pgAdmin Query Tool ou `psql`. As consultas principais estão escritas para executar diretamente no pgAdmin/psql e usam valores de demonstração (por exemplo, categoria `atas` e termo `reunião`). No backend, substitua esses valores por parâmetros preparados do driver; nunca concatene valores recebidos do usuário ao SQL.
-
-## Dados de teste e produção
-
-O `seed.sql` contém apenas dados fictícios, categorias e perfis. Não cria usuário autenticável nem arquivos físicos; isso é intencional para não embutir senha padrão ou fingir que arquivos existem. Para testar login, crie usuário por fluxo administrativo seguro ou gere um hash de senha na API e insira-o por ambiente local.
-
-Antes de produção, revisar LGPD, retenção, backups, controle de acesso ao banco, criptografia em repouso, logs de acesso e política de exclusão.
+`.env`, senhas, tokens, cópias do banco (`*.dump`, `*.backup`, `pg_dump` com dados reais), arquivos reais dos documentos e qualquer credencial de conexão.

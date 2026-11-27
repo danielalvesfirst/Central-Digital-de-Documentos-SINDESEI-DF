@@ -77,6 +77,11 @@ const Api = (() => {
       alterarAutorizacao: (id, aut, d) => req(`/admin/documentos/${encodeURIComponent(id)}/autorizacoes/${encodeURIComponent(aut)}`, { method: "PATCH", body: d }),
       revogarAutorizacao: (id, aut) => req(`/admin/documentos/${encodeURIComponent(id)}/autorizacoes/${encodeURIComponent(aut)}`, { method: "DELETE" }),
       grupos: (f) => req("/admin/grupos?" + q(f)),
+      criarGrupo: (d) => req("/admin/grupos", { method: "POST", body: d }),
+      editarGrupo: (id, d) => req("/admin/grupos/" + encodeURIComponent(id), { method: "PATCH", body: d }),
+      membrosGrupo: (id) => req(`/admin/grupos/${encodeURIComponent(id)}/membros`),
+      incluirMembro: (id, usuarioId) => req(`/admin/grupos/${encodeURIComponent(id)}/membros/${encodeURIComponent(usuarioId)}`, { method: "PUT" }),
+      retirarMembro: (id, usuarioId) => req(`/admin/grupos/${encodeURIComponent(id)}/membros/${encodeURIComponent(usuarioId)}`, { method: "DELETE" }),
     },
     atualizarMe: (dados) => req("/me", { method: "PATCH", body: dados }),
     enviarFoto: (f) => {
@@ -342,7 +347,33 @@ const Api = (() => {
 
     if (recurso === "configuracoes") { if (method === "PUT") { A.config = { ...body }; return ok(); } return A.config; }
 
-    if (recurso === "grupos") { const b = (p.get("busca") || "").toLowerCase(); return pag(A.grupos.filter((g) => !b || g.nome.toLowerCase().includes(b))); }
+    if (recurso === "grupos") {
+      const resumo = (g) => ({ id: g.id, nome: g.nome, descricao: g.descricao || "", ativo: g.ativo !== false, membros: (g.membroIds || []).length });
+      const repetido = (nome, exceto) => A.grupos.some((x) => x !== exceto && x.nome.toLowerCase() === String(nome).toLowerCase());
+      if (!id && method === "GET") {
+        const b = (p.get("busca") || "").toLowerCase(), todos = p.get("incluirInativos") === "1";
+        return pag(A.grupos.filter((g) => (todos || g.ativo !== false) && (!b || g.nome.toLowerCase().includes(b))).map(resumo));
+      }
+      if (!id && method === "POST") {
+        if (repetido(body.nome)) throw new Error("Já existe um registro com esses dados.");
+        const n = { id: "g" + Date.now(), nome: body.nome, descricao: body.descricao || "", ativo: true, membroIds: [] };
+        A.grupos.push(n); log("grupo.cadastro", { tipo: "grupo", id: n.id, nome: n.nome }); save(); return resumo(n);
+      }
+      const g = A.grupos.find((x) => x.id === id); if (!g) nada();
+      g.membroIds = g.membroIds || [];
+      const ref = { tipo: "grupo", id: g.id, nome: g.nome };
+      if (!acao && method === "PATCH") {
+        if ("nome" in body && repetido(body.nome, g)) throw new Error("Já existe um registro com esses dados.");
+        Object.assign(g, body); log("grupo.edicao", ref); save(); return resumo(g);
+      }
+      if (acao === "membros") {
+        if (!sub && method === "GET") return g.membroIds.map((uid) => A.usuarios.find((u) => u.id === uid)).filter(Boolean).map((u) => ({ id: u.id, nome: u.nome, email: u.email }));
+        const u = A.usuarios.find((x) => x.id === sub); if (!u) nada();
+        if (method === "PUT" && !g.membroIds.includes(sub)) { g.membroIds.push(sub); log("grupo.membro.inclusao", ref, u.nome); }
+        if (method === "DELETE" && g.membroIds.includes(sub)) { g.membroIds = g.membroIds.filter((x) => x !== sub); log("grupo.membro.remocao", ref, u.nome); }
+        return ok();
+      }
+    }
 
     if (recurso === "documentos") {
       const d = db.docs.find((x) => String(x.id) === id); if (!d) nada();

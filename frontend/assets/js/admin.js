@@ -16,6 +16,7 @@ const ACOES_AUDITORIA = {
   "usuario.cadastro": "Cadastro de usuário", "usuario.edicao": "Edição de usuário",
   "permissao.alteracao": "Alteração de permissões", "documento.classificacao": "Alteração de classificação",
   "documento.acesso.concessao": "Acesso concedido a documento", "documento.acesso.alteracao": "Autorização alterada", "documento.acesso.revogacao": "Acesso revogado de documento", "usuario.bloqueio": "Bloqueio de conta", "usuario.reativacao": "Reativação de conta",
+  "grupo.cadastro": "Cadastro de grupo", "grupo.edicao": "Edição de grupo", "grupo.membro.inclusao": "Membro incluído em grupo", "grupo.membro.remocao": "Membro retirado de grupo",
 };
 const dataHora = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
 const recursoTxt = (r) => (r ? `${r.nome || r.id || ""}${r.tipo ? ` (${r.tipo})` : ""}` : "—");
@@ -50,7 +51,7 @@ const Adm = {
         el("a", { href: "conta.html", "aria-label": "Minha conta" }, el("img", { src: "assets/icons/icon-imgPerson.svg", alt: "" }))));
     const grupos = [
       ["Visão geral", [["painel", "Painel", "admin.html", null, "iconHouse"]]],
-      ["Pessoas", [["usuarios", "Usuários", "admin-usuarios.html", "usuarios:gerenciar", "icon-users"], ["perfis", "Perfis e permissões", "admin-perfis.html", "usuarios:gerenciar", "icon-shield"]]],
+      ["Pessoas", [["usuarios", "Usuários", "admin-usuarios.html", "usuarios:gerenciar", "icon-users"], ["grupos", "Grupos", "admin-grupos.html", "usuarios:gerenciar", "icon-users"], ["perfis", "Perfis e permissões", "admin-perfis.html", "usuarios:gerenciar", "icon-shield"]]],
       ["Conteúdo", [["documentos", "Documentos", "admin-documentos.html", "documentos:visualizar", "iconDoc"], ["categorias", "Categorias", "admin-categorias.html", "configuracoes:administrar", "iconFile"]]],
       ["Governança", [["auditoria", "Auditoria", "admin-auditoria.html", "auditoria:consultar", "FileBarGraph"], ["configuracoes", "Configurações", "admin-configuracoes.html", "configuracoes:administrar", "icon-sliders"]]],
     ];

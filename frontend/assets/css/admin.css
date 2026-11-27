@@ -60,3 +60,13 @@ dialog.modal .resultados fieldset { border: 0; padding: 0; }
 body.admin .btn-vazado { color: #7a5600; }
 
 @media (pointer: coarse) { .btn-sm { min-height: 44px; } .filtros input, .filtros select { height: 44px; } }
+
+/* ===== Grupos: membros ===== */
+.membros h3 { margin: 18px 0 10px; font-size: 17px; }
+.membros h3:first-child { margin-top: 0; }
+.membros label.rot { display: block; font-weight: bold; margin: 0 0 6px; }
+.membros input[type=search] { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid #7c7c7c; border-radius: 10px; font-size: 15px; background: #fff; }
+.pessoas { list-style: none; display: grid; gap: 8px; margin: 12px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+.pessoas li { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 10px; }
+.pessoas li > div { min-width: 0; overflow-wrap: anywhere; }
+.pessoas small { display: block; color: var(--suave); }

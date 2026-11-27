@@ -1,7 +1,7 @@
 // Configuração única. O time de back só precisa ajustar aqui.
 window.APP_CONFIG = {
-  API_BASE: "http://localhost:3000/api", // URL base da API (ver docs/API.md)
-  USE_MOCK: true, // true = dados falsos, sem back. Mudar para false ao integrar.
+  API_BASE: "/api",
+  USE_MOCK: false,
 };
 // Limites de upload: ÚNICO lugar onde o valor é definido (todo o front lê daqui).
 // 25 MB é um padrão PROVISÓRIO por arquivo; o limite definitivo precisa ser igual ao aceito pelo backend.
