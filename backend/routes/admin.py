@@ -131,6 +131,12 @@ def criar_usuario():
     return _usuario(novo), 201
 
 
+@bp.get("/usuarios/<int:usuario_id>")
+@seg.exigir("usuarios:gerenciar")
+def ver_usuario(usuario_id):
+    return _usuario(usuario_id)
+
+
 @bp.patch("/usuarios/<int:usuario_id>")
 @seg.exigir("usuarios:gerenciar")
 def editar_usuario(usuario_id):

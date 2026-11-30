@@ -28,6 +28,15 @@ def carregar():
         # Antivírus (ClamAV). Vazio = desligado.
         "CLAMAV_HOST": env("CLAMAV_HOST", "").strip(),
         "CLAMAV_PORT": int(env("CLAMAV_PORT") or "3310"),
+        # Assistente IA. Sem chave = desligado (ver docs/IA.md).
+        "ANTHROPIC_API_KEY": env("ANTHROPIC_API_KEY", "").strip(),
+        "IA_MODELO": env("IA_MODELO") or "claude-haiku-5-5",
+        "IA_CONFIDENCIAIS": env("IA_CONFIDENCIAIS", "0") == "1",
+        "IA_LIMITE": int(env("IA_LIMITE") or "10"),  # pedidos por usuário a cada 15 minutos
+        "IA_MAX_TOKENS": int(env("IA_MAX_TOKENS") or "50000"),  # teto de entrada por chamada
+        "IA_MAX_MB": int(env("IA_MAX_MB") or "10"),
+        "IA_URL": "https://api.anthropic.com",
+        "IA_VERSAO_API": "2026-10-21",
         "SESSION_COOKIE_HTTPONLY": True,
         "SESSION_COOKIE_SAMESITE": "Lax",
         "SESSION_COOKIE_SECURE": env("COOKIE_SECURE", "1") == "1",

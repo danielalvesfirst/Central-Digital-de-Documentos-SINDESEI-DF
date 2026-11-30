@@ -53,7 +53,7 @@ Sem `TEST_DATABASE_URL`, os testes são pulados (aparecem como *skipped*, não c
 | `POST /admin/grupos`, `PATCH /admin/grupos/:id`, `GET/PUT/DELETE .../membros[/:usuarioId]` | `usuarios:gerenciar` |
 
 Filtros de `GET /documentos`: `busca, categoria, tipo, de, ate, responsavel, classificacao, favoritos, ordem` (`recentes`, `antigos`, `nome_asc`, `nome_desc`, `relevancia`), `limite`, `pagina` ou `deslocamento`.
-Listas: `{itens, total, pagina, limite, totalPaginas}`. Upload: `multipart/form-data`, arquivo no campo `arquivo`. Erros: `{"mensagem": "...", "campos": {...}}` (o front lê `mensagem`). `/assistente/*` responde 501 `ENDPOINT_NAO_IMPLEMENTADO` (o front mostra "em implantação"). Senha: 8 a 128 caracteres, com número e caractere especial (igual ao front).
+Listas: `{itens, total, pagina, limite, totalPaginas}`. Upload: `multipart/form-data`, arquivo no campo `arquivo`. Erros: `{"mensagem": "...", "campos": {...}}` (o front lê `mensagem`). `/assistente/*` responde 501 `ENDPOINT_NAO_IMPLEMENTADO` enquanto não houver `ANTHROPIC_API_KEY` (ver `docs/IA.md`). Senha: 8 a 128 caracteres, com número e caractere especial (igual ao front).
 
 ## Alinhamento com o front (`docs/API.md` e `docs/API-ADMIN.md`)
 
@@ -97,7 +97,7 @@ Depois rode `flask --app backend.app testar-email seu@email.com`. Use a porta 58
 
 ## Ainda não feito
 
-- Assistente IA (`/assistente/*`): opcional e pendente de validação (responde 501).
+- Assistente IA testado com a API real (os testes usam uma simulada; ver `docs/IA.md`).
 - Envio de e-mail testado com um SMTP real (use `testar-email`).
 - Antivírus testado com um ClamAV real (os testes usam um servidor que o imita).
 - Publicação: use um servidor WSGI com HTTPS, não o `flask run`. Atrás de proxy, configure o `ProxyFix` para o IP real.

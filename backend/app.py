@@ -126,6 +126,19 @@ def create_app(extra=None):
 
 
 def registrar_comandos(app):
+    @app.cli.command("testar-ia")
+    def testar_ia():
+        """Confere a chave e o modelo com uma pergunta mínima (consome poucos tokens)."""
+        from .services import ia
+        if not ia.ativa():
+            raise click.ClickException("ANTHROPIC_API_KEY está vazia no .env (assistente desligado).")
+        try:
+            r = ia.perguntar("Responda em português.", [{"role": "user", "content": "Escreva um resumo de: ok."}],
+                             ia.ESQUEMA_RESUMO)
+        except ApiError as e:
+            raise click.ClickException(f"{e.mensagem} Veja o erro acima.")
+        click.echo(f"IA funcionando. Resposta: {r['resumo']}")
+
     @app.cli.command("atualizar-banco")
     def atualizar_banco():
         """Aplica as mudanças de banco desta versão (pode repetir)."""

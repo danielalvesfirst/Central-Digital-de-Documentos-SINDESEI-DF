@@ -35,7 +35,7 @@
   const form = el("form", { className: "ia-form" }, el("label", { className: "sr-only", htmlFor: "ia-texto", textContent: "Sua pergunta" }), texto, enviarBtn);
   function habilitar(on) { [texto, enviarBtn, ...ferramentasAtivaveis].forEach((x) => x && (x.disabled = !on)); log.querySelectorAll(".ia-sug").forEach((b) => (b.disabled = !on)); }
   function boasVindas() {
-    log.replaceChildren(el("div", { className: "ia-boasvindas" }, el("h3", { textContent: "Como posso ajudar?" }), el("p", { className: "sub", textContent: "Faça uma pergunta ou escolha uma sugestão." }),
+    log.replaceChildren(el("div", { className: "ia-boasvindas" }, el("h3", { textContent: "Como posso ajudar?" }), el("p", { className: "sub", textContent: "Faça uma pergunta ou escolha uma sugestão." }), el("p", { className: "sub", textContent: "As respostas são geradas por IA, em um serviço externo, e podem conter erros. Confira nas fontes e não digite dados sigilosos." }),
       ...SUGESTOES.map((s) => { const b = el("button", { type: "button", className: "ia-sug", textContent: s, disabled: !disponivel }); b.onclick = () => { texto.value = s; texto.focus(); }; return b; })));
   }
   function fontes(m) {

@@ -17,6 +17,7 @@ const ACOES_AUDITORIA = {
   "permissao.alteracao": "Alteração de permissões", "documento.classificacao": "Alteração de classificação",
   "documento.acesso.concessao": "Acesso concedido a documento", "documento.acesso.alteracao": "Autorização alterada", "documento.acesso.revogacao": "Acesso revogado de documento", "usuario.bloqueio": "Bloqueio de conta", "usuario.reativacao": "Reativação de conta",
   "grupo.cadastro": "Cadastro de grupo", "grupo.edicao": "Edição de grupo", "grupo.membro.inclusao": "Membro incluído em grupo", "grupo.membro.remocao": "Membro retirado de grupo",
+  "assistente.resumo": "Resumo por IA", "assistente.sugestao": "Sugestão de cadastro por IA", "assistente.pergunta": "Pergunta ao assistente",
 };
 const dataHora = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
 const recursoTxt = (r) => (r ? `${r.nome || r.id || ""}${r.tipo ? ` (${r.tipo})` : ""}` : "—");

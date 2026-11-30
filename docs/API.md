@@ -63,7 +63,7 @@ Favoritos são **individuais**: pertencem ao usuário autenticado e o servidor n
 - Falha de rede aparece como "Não foi possível conectar ao servidor"; erro do servidor usa o campo `mensagem`.
 - A tela de configurações do admin só aceita limite entre 1 MB e o limite do front (25 MB).
 
-## Assistente IA (⏳ interface pronta; depende do backend e do serviço de IA)
+## Assistente IA (backend implementado; ligado com chave de API, ver IA.md)
 Não existia contrato de IA. A interface (`assistente.html`) segue o contrato abaixo e, enquanto o servidor responder 501 (ou não existir), mostra "Assistente IA em implantação" e desabilita o envio. **Nenhuma resposta, fonte ou sugestão é simulada**, nem no modo de demonstração.
 
 | Método e rota | Corpo | Resposta |

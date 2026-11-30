@@ -4,10 +4,13 @@ Use um banco DESCARTÁVEL (o schema app_sindesei é apagado e recriado):
     TEST_DATABASE_URL=postgresql://postgres@localhost/sindesei_teste pytest
 """
 import io
+import json
 import os
 import socketserver
 import struct
 import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import psycopg
@@ -38,7 +41,9 @@ def app(tmp_path):
                       {"n": nome, "e": email, "s": seguranca.gerar_hash(SENHA), "p": perfil})
     return create_app({"TESTING": True, "SECRET_KEY": "x" * 40, "DATABASE_URL": URL,
                        "STORAGE_DIR": str(tmp_path), "SESSION_COOKIE_SECURE": False, "API_PREFIX": "/api",
-                       "CLAMAV_HOST": "", "SMTP_HOST": ""})
+                       "CLAMAV_HOST": "", "SMTP_HOST": "",
+                       "ANTHROPIC_API_KEY": "", "IA_CONFIDENCIAIS": False, "IA_LIMITE": 10, "IA_MAX_TOKENS": 50000,
+                       "IA_MAX_MB": 10, "IA_URL": "http://127.0.0.1:1"})
 
 
 def entrar(app, quem):
@@ -407,3 +412,137 @@ def test_link_de_senha_aponta_para_a_tela_do_front(app, monkeypatch):
     monkeypatch.setattr("threading.Thread.start", lambda self: self.run())
     assert app.test_client().post("/api/auth/recuperar", json={"email": "admin@t.invalid"}).status_code == 204
     assert "/senhanova.html?token=" in links[0]
+
+
+# ----------------------------------------------------------------- assistente IA (API simulada)
+@pytest.fixture()
+def api_ia(app):
+    """Servidor local no lugar da API: guarda o que recebeu e devolve o que o teste mandar."""
+    estado = {"pedidos": [], "resposta": {}, "status": 200, "tokens": 100, "stop": "end_turn", "chave": None}
+
+    class Falsa(BaseHTTPRequestHandler):
+        def do_POST(self):
+            corpo = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            estado["chave"] = self.headers["x-api-key"]
+            if self.path.endswith("count_tokens"):
+                saida = {"input_tokens": estado["tokens"]}
+            else:
+                estado["pedidos"].append(corpo)
+                saida = {"stop_reason": estado["stop"], "content": [
+                    {"type": "thinking", "thinking": ""}, {"type": "text", "text": json.dumps(estado["resposta"])}]}
+            self.send_response(estado["status"])
+            self.end_headers()
+            self.wfile.write(json.dumps(saida).encode())
+
+        def log_message(self, *args):
+            pass
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), Falsa)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    app.config.update(ANTHROPIC_API_KEY="chave-de-teste", IA_URL=f"http://127.0.0.1:{servidor.server_port}")
+    yield estado
+    servidor.shutdown()
+    servidor.server_close()
+
+
+def com_arquivo(cliente, titulo, conteudo=b"Reajuste de 5% aprovado.", nome="a.txt"):
+    r = cliente.post("/api/documentos", content_type="multipart/form-data", data={
+        "titulo": titulo, "categoria": "atas", "data": "2026-11-01", "assunto": "x",
+        "arquivo": (io.BytesIO(conteudo), nome)})
+    assert r.status_code == 201, r.json
+    return r.json["id"]
+
+
+def test_ia_resumo_e_sugestoes(app, api_ia):
+    editora = entrar(app, "editora")
+    ident = com_arquivo(editora, "Ata salarial")
+    api_ia["resposta"] = {"resumo": "Aprovou reajuste."}
+    r = editora.post("/api/assistente/resumo", json={"documentoId": ident})
+    assert r.status_code == 200, r.json
+    assert r.json == {"resumo": "Aprovou reajuste.", "fontes": [{"documentoId": ident, "titulo": "Ata salarial"}]}
+    assert "Reajuste de 5%" in json.dumps(api_ia["pedidos"][-1], ensure_ascii=False)
+    assert api_ia["chave"] == "chave-de-teste"
+    assert api_ia["pedidos"][-1]["model"] == "claude-haiku-5-5"
+
+    api_ia["resposta"] = {"categoria": "inventada", "palavrasChave": ["a"], "assunto": "s", "descricao": "d"}
+    s = editora.post("/api/assistente/sugestoes", json={"documentoId": ident}).json
+    assert s == {"categoria": "", "palavrasChave": ["a"], "assunto": "s", "descricao": "d"}
+    assert editora.get(f"/api/documentos/{ident}").json["assunto"] == "x"  # nada é gravado sozinho
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr("word/document.xml", "<w:p><w:t>Conv&amp;nio DOCX</w:t></w:p>")
+    docx = com_arquivo(editora, "Em Word", buffer.getvalue(), "b.docx")
+    api_ia["resposta"] = {"resumo": "ok"}
+    assert editora.post("/api/assistente/resumo", json={"documentoId": docx}).status_code == 200
+    assert "Conv&nio DOCX" in json.dumps(api_ia["pedidos"][-1], ensure_ascii=False)
+    sem = novo_documento(editora, titulo="Sem arquivo").json["id"]
+    assert editora.post("/api/assistente/resumo", json={"documentoId": sem}).status_code == 400
+
+
+def test_ia_nao_envia_confidencial_nem_o_que_o_usuario_nao_ve(app, api_ia):
+    admin, editora, comum = (entrar(app, q) for q in ("admin", "editora", "comum"))
+    segredo = com_arquivo(editora, "Sigilo salarial", b"SEGREDO-123")
+    admin.put(f"/api/admin/documentos/{segredo}/classificacao", json={"classificacao": "confidencial"})
+    pedir = lambda c: c.post("/api/assistente/resumo", json={"documentoId": segredo})
+    assert pedir(comum).status_code == 403
+    assert pedir(editora).status_code == 403  # vê o documento, mas confidencial não sai do sistema
+    api_ia["resposta"] = {"resposta": "Nada.", "fontes": [segredo]}
+    r = editora.post("/api/assistente/mensagens", json={"conversaId": None, "texto": "sigilo salarial?"})
+    assert r.status_code == 200 and r.json["mensagem"]["fontes"] == []
+    enviado = json.dumps(api_ia["pedidos"], ensure_ascii=False)
+    assert "SEGREDO-123" not in enviado and "Sigilo salarial |" not in enviado
+    app.config["IA_CONFIDENCIAIS"] = True  # liberado pelo sindicato: só para quem já pode ver
+    api_ia["resposta"] = {"resumo": "ok"}
+    assert pedir(editora).status_code == 200 and pedir(comum).status_code == 403
+
+
+def test_ia_conversa_historico_e_perda_de_acesso(app, api_ia):
+    admin, editora, comum = (entrar(app, q) for q in ("admin", "editora", "comum"))
+    ident = com_arquivo(editora, "Ata salarial")
+    api_ia["resposta"] = {"resposta": "Foi de 5%.", "fontes": [ident, 999999]}
+    r = comum.post("/api/assistente/mensagens", json={"conversaId": None, "texto": "Qual o reajuste salarial?"})
+    assert r.status_code == 200, r.json
+    conversa = r.json["conversaId"]
+    assert r.json["mensagem"]["fontes"] == [{"documentoId": ident, "titulo": "Ata salarial"}]
+    assert "Reajuste de 5%" in json.dumps(api_ia["pedidos"][-1], ensure_ascii=False)
+    assert comum.post("/api/assistente/mensagens", json={"conversaId": conversa, "texto": "E quando?"}).status_code == 200
+    assert [m["role"] for m in api_ia["pedidos"][-1]["messages"]] == ["user", "assistant", "user"]
+    assert [x["id"] for x in comum.get("/api/assistente/conversas").json] == [conversa]
+    msgs = comum.get(f"/api/assistente/conversas/{conversa}").json["mensagens"]
+    assert [m["papel"] for m in msgs] == ["usuario", "assistente"] * 2
+    # Conversa é só de quem a criou.
+    assert editora.get(f"/api/assistente/conversas/{conversa}").status_code == 404
+    assert editora.post("/api/assistente/mensagens", json={"conversaId": conversa, "texto": "oi"}).status_code == 404
+    admin.put(f"/api/admin/documentos/{ident}/classificacao", json={"classificacao": "confidencial"})
+    msgs = comum.get(f"/api/assistente/conversas/{conversa}").json["mensagens"]
+    assert "5%" not in msgs[1]["texto"] and msgs[1]["fontes"] == []
+
+
+def test_ia_falhas_e_limites(app, api_ia):
+    editora = entrar(app, "editora")
+    ident = com_arquivo(editora, "Ata")
+    api_ia["resposta"] = {"resumo": "ok"}
+    pedir = lambda: editora.post("/api/assistente/resumo", json={"documentoId": ident}).status_code
+    api_ia["tokens"] = 60000
+    assert pedir() == 413 and not api_ia["pedidos"]  # grande demais: nem chega a ser cobrado
+    api_ia["tokens"] = 100
+    api_ia["status"] = 500
+    assert pedir() == 503
+    api_ia["status"], api_ia["stop"] = 200, "refusal"
+    assert pedir() == 422
+    api_ia["stop"] = "max_tokens"
+    assert pedir() == 503
+    api_ia["stop"] = "end_turn"
+    app.config["IA_LIMITE"] = 5
+    assert [pedir() for _ in range(2)] == [200, 429]
+    assert editora.get("/api/documentos").status_code == 200  # o resto do sistema segue
+
+
+def test_detalhe_de_usuario(app):
+    admin, comum = entrar(app, "admin"), entrar(app, "comum")
+    uid = id_de(admin, "comum@t.invalid")
+    r = admin.get(f"/api/admin/usuarios/{uid}")
+    assert r.status_code == 200 and r.json["email"] == "comum@t.invalid" and "senha_hash" not in r.json
+    assert admin.get("/api/admin/usuarios/999999").status_code == 404
+    assert comum.get(f"/api/admin/usuarios/{uid}").status_code == 403
