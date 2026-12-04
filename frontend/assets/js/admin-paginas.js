@@ -355,7 +355,7 @@ const telas = {
       campos: [{ id: "usuario", rotulo: "Usuário", dica: "Nome ou e-mail" }, { id: "acao", rotulo: "Tipo de atividade", tipo: "select", opcoes: Object.entries(ACOES_AUDITORIA).map(([valor, rotulo]) => ({ valor, rotulo })) },
         { id: "documento", rotulo: "Documento", dica: "Título ou código" }, { id: "de", rotulo: "De", tipo: "date" }, { id: "ate", rotulo: "Até", tipo: "date" }],
       colunas: [{ t: "Data/hora", f: (a) => dataHora(a.quando) }, { t: "Usuário", f: (a) => a.usuario }, { t: "Ação", f: (a) => ACOES_AUDITORIA[a.acao] || a.acao },
-        { t: "Recurso afetado", f: (a) => recursoTxt(a.recurso) }, { t: "Detalhes", f: (a) => a.detalhes }],
+        { t: "Recurso afetado", f: (a) => recursoTxt(a.recurso) }, { t: "Detalhes", f: (a) => detalhesTxt(a.detalhes) }],
     });
   },
 

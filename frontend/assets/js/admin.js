@@ -21,6 +21,13 @@ const ACOES_AUDITORIA = {
 };
 const dataHora = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
 const recursoTxt = (r) => (r ? `${r.nome || r.id || ""}${r.tipo ? ` (${r.tipo})` : ""}` : "—");
+// Detalhes da auditoria chegam como objeto; mostra "campo: valor" em vez de [object Object].
+const detalhesTxt = (d) => {
+  if (d == null || d === "") return "—";
+  if (typeof d !== "object") return String(d);
+  const partes = Object.entries(d).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v !== null && typeof v === "object" ? JSON.stringify(v) : v}`);
+  return partes.length ? partes.join(" · ") : "—";
+};
 
 const Adm = {
   // Identifica o usuário, monta o cabeçalho/menu e bloqueia quem não tem permissão. Retorna pode() ou null.
